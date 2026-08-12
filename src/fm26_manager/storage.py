@@ -5,7 +5,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .schema import FM_SNAPSHOT_FIELDS, StandardPlayer
 
@@ -168,16 +168,6 @@ class Database:
                     FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
                 );
 
-                CREATE TABLE IF NOT EXISTS name_dictionary (
-                    original_name TEXT NOT NULL,
-                    nationality TEXT NOT NULL DEFAULT '',
-                    korean_name TEXT NOT NULL,
-                    source TEXT NOT NULL DEFAULT '',
-                    confidence REAL NOT NULL DEFAULT 0,
-                    use_count INTEGER NOT NULL DEFAULT 1,
-                    updated_at TEXT NOT NULL,
-                    PRIMARY KEY (original_name, nationality)
-                );
                 """
             )
             player_columns = {
@@ -359,6 +349,13 @@ class Database:
                 connection.execute("DROP TABLE IF EXISTS player_changes")
                 connection.execute("PRAGMA user_version = 9")
 
+            if schema_version < 10:
+                # Automatic transliteration was replaced by an explicit
+                # export/edit/import CSV workflow. Remove its global cache;
+                # per-project confirmed Korean names remain in local state.
+                connection.execute("DROP TABLE IF EXISTS name_dictionary")
+                connection.execute("PRAGMA user_version = 10")
+
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(str(self.path), timeout=30)
         connection.row_factory = sqlite3.Row
@@ -406,8 +403,6 @@ class Database:
         This operation is intentionally limited to SQLite rows.  In particular,
         paths saved in ``imports.file_path``, ``output_csv`` and ``output_json``
         are metadata only; their files are never opened, changed, or deleted.
-        The global name dictionary is retained so learned transliterations remain
-        reusable after a project reset.
         """
         timestamp = now_iso()
         with self._connect() as connection:
@@ -433,8 +428,7 @@ class Database:
     def delete_project(self, project_id: int) -> ProjectDataRemovalResult:
         """Delete one project and its database rows using foreign-key cascades.
 
-        No source save or exported file is deleted.  ``name_dictionary`` has no
-        project ownership and therefore remains intact.
+        No source save or exported file is deleted.
         """
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -746,8 +740,7 @@ class Database:
         direct-save import without a state row is treated as unsafe; this prevents
         Korean names and face assignments from following a formerly misaligned UID.
 
-        Rows absent from ``players`` are removed.  The name dictionary is deliberately
-        independent of a project snapshot and is never changed here.
+        Rows absent from ``players`` are removed.
         """
         if parser_version <= 0:
             raise ValueError("FM parser_version must be a positive integer.")
@@ -1128,38 +1121,6 @@ class Database:
                 )
                 updated_count += 1
         return updated_count
-
-    def list_name_dictionary(self) -> Dict[tuple[str, str], Dict[str, Any]]:
-        with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT original_name, nationality, korean_name, source, confidence, "
-                "use_count, updated_at FROM name_dictionary"
-            ).fetchall()
-        return {
-            (row["original_name"], row["nationality"]): dict(row) for row in rows
-        }
-
-    def upsert_name_dictionary(
-        self, entries: Iterable[tuple[str, str, str, str, float]]
-    ) -> None:
-        values = list(entries)
-        if not values:
-            return
-        timestamp = now_iso()
-        with self._connect() as connection:
-            connection.executemany(
-                "INSERT INTO name_dictionary(original_name, nationality, korean_name, "
-                "source, confidence, use_count, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?) "
-                "ON CONFLICT(original_name, nationality) DO UPDATE SET "
-                "korean_name = excluded.korean_name, source = excluded.source, "
-                "confidence = excluded.confidence, "
-                "use_count = name_dictionary.use_count + 1, "
-                "updated_at = excluded.updated_at",
-                (
-                    (original, nationality, korean, source, confidence, timestamp)
-                    for original, nationality, korean, source, confidence in values
-                ),
-            )
 
     @staticmethod
     def _record_import_on_connection(

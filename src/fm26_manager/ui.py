@@ -88,7 +88,7 @@ class KoreanizeSaveWorker(QThread):
         source_path: Path,
         output_path: Path,
         overwrite: bool,
-        translation_csv_path: Optional[Path],
+        translation_csv_path: Path,
         parent: QWidget,
     ) -> None:
         super().__init__(parent)
@@ -605,7 +605,7 @@ class MainWindow(QMainWindow):
             (
                 "‘{name}’에서 가져온 선수 데이터와 가져오기 기록을 모두 지울까요?\n\n"
                 "앱 내부 선수 데이터: {players:,}명\n\n"
-                "원본 .fm, 만든 한글화 세이브·페이스팩, CSV·JSON 파일과 이름 한글화 사전은 "
+                "원본 .fm, 만든 한글화 세이브·페이스팩과 CSV·JSON 파일은 "
                 "삭제되지 않습니다.\n"
                 "초기화한 앱 내부 데이터는 되돌릴 수 없습니다."
             ).format(name=project.name, players=stats.total),
@@ -631,7 +631,7 @@ class MainWindow(QMainWindow):
             )
         )
         self._append_log(
-            "원본과 생성한 한글화 세이브·페이스팩, 이름 한글화 사전은 그대로 유지했습니다."
+            "원본과 생성한 한글화 세이브·페이스팩은 그대로 유지했습니다."
         )
         self._refresh_state()
 
@@ -654,7 +654,7 @@ class MainWindow(QMainWindow):
             (
                 "‘{name}’ 프로젝트와 앱 내부 데이터를 삭제할까요?\n\n"
                 "앱 내부 선수 데이터: {players:,}명\n\n"
-                "원본 .fm, 만든 한글화 세이브·페이스팩, CSV·JSON 파일과 이름 한글화 사전은 "
+                "원본 .fm, 만든 한글화 세이브·페이스팩과 CSV·JSON 파일은 "
                 "삭제되지 않습니다.\n"
                 "삭제한 프로젝트는 되돌릴 수 없습니다."
             ).format(name=project.name, players=stats.total),
@@ -709,7 +709,7 @@ class MainWindow(QMainWindow):
             )
         )
         self._append_log(
-            "원본과 생성한 한글화 세이브·페이스팩, 이름 한글화 사전은 그대로 유지했습니다."
+            "원본과 생성한 한글화 세이브·페이스팩은 그대로 유지했습니다."
         )
 
     def _choose_save_file(self) -> None:
@@ -942,9 +942,6 @@ class MainWindow(QMainWindow):
         self.worker.finished.connect(self._on_worker_finished)
         self.worker.start()
 
-    def _choose_koreanized_save_output(self) -> None:
-        self._choose_koreanized_save_destination(None)
-
     def _choose_translation_csv(self) -> None:
         if self.worker is not None:
             QMessageBox.information(self, "처리 중", "현재 파일 처리가 끝날 때까지 기다려 주세요.")
@@ -966,7 +963,7 @@ class MainWindow(QMainWindow):
         self._choose_koreanized_save_destination(csv_path)
 
     def _choose_koreanized_save_destination(
-        self, translation_csv_path: Optional[Path]
+        self, translation_csv_path: Path
     ) -> None:
         if self.worker is not None:
             QMessageBox.information(self, "처리 중", "현재 파일 처리가 끝날 때까지 기다려 주세요.")
@@ -982,7 +979,7 @@ class MainWindow(QMainWindow):
             self._refresh_state()
             return
 
-        suffix = "_번역CSV한글화.fm" if translation_csv_path is not None else "_선수한글화.fm"
+        suffix = "_번역CSV한글화.fm"
         default_output = source_path.with_name("{}{}".format(source_path.stem, suffix))
         file_name, _ = QFileDialog.getSaveFileName(
             self,
@@ -1046,19 +1043,15 @@ class MainWindow(QMainWindow):
         output_path: Path,
         *,
         overwrite: bool,
-        translation_csv_path: Optional[Path] = None,
+        translation_csv_path: Path,
     ) -> None:
         self.progress_bar.setValue(0)
-        self.progress_label.setText(
-            "번역 CSV 적용 준비 중…"
-            if translation_csv_path is not None
-            else "선수 이름 한글화 준비 중…"
-        )
+        self.progress_label.setText("번역 CSV 적용 준비 중…")
         self.statusBar().showMessage("새 한글화 세이브 만드는 중")
         self._append_log(
             "{} 원본은 유지하고 {}{} 한글화 세이브를 만듭니다.".format(
                 source_path.name,
-                "번역 CSV를 반영한 " if translation_csv_path is not None else "",
+                "번역 CSV를 반영한 ",
                 output_path.name,
             )
         )
@@ -1259,7 +1252,7 @@ class MainWindow(QMainWindow):
         self._append_log("새 FM26 세이브: {}".format(result.output_path))
         if not result.database_updated:
             self._append_log(
-                "경고: 새 세이브는 정상 생성됐지만 SQLite 한글 이름 사전 갱신에 실패했습니다."
+                "경고: 새 세이브는 정상 생성됐지만 SQLite 한글 이름 저장에 실패했습니다."
             )
         self._append_log(
             "구조 재검증을 통과했습니다. FM26에서 이 세이브를 열어 이름을 최종 확인해 주세요."

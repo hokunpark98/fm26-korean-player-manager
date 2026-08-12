@@ -29,7 +29,6 @@ from .fm_save import (
     parse_person_changes,
 )
 from .fmf_writer import repack_fmf_archive
-from .koreanize import KoreanNameKoreanizer
 from .name_csv import (
     NameCSVPaths,
     NameTranslationCSVError,
@@ -43,7 +42,6 @@ from .save_localization import (
     GeneratedNameCandidate,
     PersonNameTranslation,
     analyze_active_name_candidates,
-    analyze_generated_name_candidates,
     contains_hangul,
     rewrite_person_names_with_unused_slots,
 )
@@ -91,7 +89,6 @@ class KoreanizedSaveSummary:
     redirected_reference_count: int
     cleared_full_name_count: int
     database_updated: bool
-    translation_source: str = "automatic"
 
 
 @dataclass
@@ -575,15 +572,13 @@ class PlayerImportService:
         progress: Optional[ProgressCallback] = None,
         *,
         overwrite: bool = False,
-        koreanizer: Optional[KoreanNameKoreanizer] = None,
-        translation_csv_path: Optional[Path] = None,
+        translation_csv_path: Path,
     ) -> KoreanizedSaveSummary:
         """가져온 FM26 세이브의 검증된 선수 이름을 바꾼 새 `.fm`을 만든다.
 
         원본은 열어서 읽기만 한다. 새 세이브는 같은 폴더의 임시 파일로 먼저
         재패키징하고 다시 파싱해 검증한 다음에만 목표 경로로 원자적으로 옮긴다.
-        수동 CSV 경로는 공식·생성선수 모두를 포함하고, 내부 자동
-        한글화 경로는 기존 호환을 위해 생성선수로 제한한다.
+        앱에서 내보낸 번역 CSV의 검증된 행만 공식·생성선수 이름에 반영한다.
         """
         report = progress or (lambda percent, message: None)
         source = Path(source_path).expanduser().resolve(strict=True)
@@ -641,23 +636,21 @@ class PlayerImportService:
                 "현재 원본은 마지막으로 가져온 세이브와 다릅니다. 먼저 다시 가져와 주세요."
             )
 
-        manual_translation_file = None
-        if translation_csv_path is not None:
-            report(5, "번역 CSV 형식과 원본 세이브 정보를 확인하는 중…")
-            try:
-                manual_translation_file = load_name_translation_csv(
-                    Path(translation_csv_path)
-                )
-            except NameTranslationCSVError as exc:
-                raise SaveLocalizationError(str(exc)) from exc
-            if manual_translation_file.source_save_sha256 != source_hash:
-                raise SaveLocalizationError(
-                    "이 번역 CSV는 현재 선택한 원본 세이브에서 내보낸 파일이 아닙니다."
-                )
-            if manual_translation_file.parser_version != FM_SAVE_PARSER_VERSION:
-                raise SaveLocalizationError(
-                    "앱 파서 버전이 달라졌습니다. 원본 세이브에서 번역 CSV를 다시 내보내 주세요."
-                )
+        report(5, "번역 CSV 형식과 원본 세이브 정보를 확인하는 중…")
+        try:
+            manual_translation_file = load_name_translation_csv(
+                Path(translation_csv_path)
+            )
+        except NameTranslationCSVError as exc:
+            raise SaveLocalizationError(str(exc)) from exc
+        if manual_translation_file.source_save_sha256 != source_hash:
+            raise SaveLocalizationError(
+                "이 번역 CSV는 현재 선택한 원본 세이브에서 내보낸 파일이 아닙니다."
+            )
+        if manual_translation_file.parser_version != FM_SAVE_PARSER_VERSION:
+            raise SaveLocalizationError(
+                "앱 파서 버전이 달라졌습니다. 원본 세이브에서 번역 CSV를 다시 내보내 주세요."
+            )
 
         report(9, "FM26 세이브 구조와 이름 풀을 읽는 중…")
         archive = FMSaveArchive(source)
@@ -707,26 +700,15 @@ class PlayerImportService:
         official_unique_ids = index_basic_people_unique_ids(basic_people_data)
         del basic_people_data
 
-        if manual_translation_file is not None:
-            report(29, "번역 CSV를 적용할 전체 선수의 이름 참조를 선별하는 중…")
-            candidate_analysis = analyze_active_name_candidates(
-                game_data,
-                expected_person_names,
-                official_unique_ids,
-                nation_names,
-            )
-            total_scope_count = candidate_analysis.total_active_count
-            target_scope_label = "선수"
-        else:
-            report(29, "한글화할 생성선수의 이름 참조를 선별하는 중…")
-            candidate_analysis = analyze_generated_name_candidates(
-                game_data,
-                expected_person_names,
-                official_unique_ids,
-                nation_names,
-            )
-            total_scope_count = candidate_analysis.total_active_generated_count
-            target_scope_label = "생성선수"
+        report(29, "번역 CSV를 적용할 전체 선수의 이름 참조를 선별하는 중…")
+        candidate_analysis = analyze_active_name_candidates(
+            game_data,
+            expected_person_names,
+            official_unique_ids,
+            nation_names,
+        )
+        total_scope_count = candidate_analysis.total_active_count
+        target_scope_label = "선수"
         del official_unique_ids, nation_names, installed_database
         all_candidates = candidate_analysis.candidates
         if not all_candidates:
@@ -754,47 +736,29 @@ class PlayerImportService:
                 "이름 구조가 확인된 {}에는 모두 별도 이름 변경이 있어 원문을 "
                 "보존했습니다.".format(target_scope_label)
             )
-        manual_rows_by_uid = {}
-        if translation_csv_path is not None:
-            report(30, "번역 CSV 형식과 원본 세이브 정보를 확인하는 중…")
-            try:
-                assert manual_translation_file is not None
-                validated_manual_rows = validate_manual_translations(
-                    manual_translation_file,
-                    candidates,
-                    source_save_sha256=source_hash,
-                    parser_version=FM_SAVE_PARSER_VERSION,
-                )
-            except NameTranslationCSVError as exc:
-                raise SaveLocalizationError(str(exc)) from exc
-            manual_rows_by_uid = {
-                row.unique_id: row for row in validated_manual_rows
-            }
-            candidates_to_translate = tuple(
-                candidate
-                for candidate in candidates
-                if candidate.unique_id in manual_rows_by_uid
+        report(30, "번역 CSV 형식과 원본 세이브 정보를 확인하는 중…")
+        try:
+            validated_manual_rows = validate_manual_translations(
+                manual_translation_file,
+                candidates,
+                source_save_sha256=source_hash,
+                parser_version=FM_SAVE_PARSER_VERSION,
             )
-        else:
-            candidates_to_translate = candidates
-
-        dictionary = {
-            (
-                unicodedata.normalize("NFC", original),
-                unicodedata.normalize("NFC", nationality),
-            ): row
-            for (original, nationality), row in self.database.list_name_dictionary().items()
+        except NameTranslationCSVError as exc:
+            raise SaveLocalizationError(str(exc)) from exc
+        manual_rows_by_uid = {
+            row.unique_id: row for row in validated_manual_rows
         }
-        engine = None if manual_translation_file is not None else (
-            koreanizer or KoreanNameKoreanizer()
+        candidates_to_translate = tuple(
+            candidate
+            for candidate in candidates
+            if candidate.unique_id in manual_rows_by_uid
         )
+
         translations: Dict[int, PersonNameTranslation] = {}
         display_names: Dict[int, str] = {}
         already_korean_ids: set[int] = set()
         unchanged_translation_ids: set[int] = set()
-        pending_dictionary: Dict[
-            Tuple[str, str], Tuple[str, str, str, str, float]
-        ] = {}
 
         def is_complete_korean_component(value: str) -> bool:
             return contains_hangul(value) and not any(
@@ -802,67 +766,12 @@ class PlayerImportService:
                 for character in value
             )
 
-        def koreanize_component(value: str, nationality: str) -> str:
-            normalized_value = unicodedata.normalize("NFC", (value or "").strip())
-            normalized_nation = unicodedata.normalize("NFC", (nationality or "").strip())
-            if not normalized_value:
-                return ""
-            cached = dictionary.get((normalized_value, normalized_nation))
-            if cached is None:
-                cached = dictionary.get((normalized_value, ""))
-            if cached and is_complete_korean_component(
-                str(cached.get("korean_name") or "")
-            ):
-                return str(cached["korean_name"])
-            result = engine.koreanize(
-                original_name=normalized_value,
-                nationality=normalized_nation,
-            )
-            if is_complete_korean_component(
-                result.korean_name
-            ) and result.source != "already_korean":
-                pending_dictionary[(normalized_value, normalized_nation)] = (
-                    normalized_value,
-                    normalized_nation,
-                    result.korean_name,
-                    result.source,
-                    result.confidence,
-                )
-            return result.korean_name
-
         total_candidates = len(candidates_to_translate)
         for index, candidate in enumerate(candidates_to_translate, start=1):
-            if manual_translation_file is not None:
-                manual_row = manual_rows_by_uid[candidate.unique_id]
-                first_name = manual_row.korean_first_name
-                surname = manual_row.korean_surname
-                common_name = manual_row.korean_common_name
-                pending_dictionary[
-                    (candidate.first_name, candidate.nationality)
-                ] = (
-                    candidate.first_name,
-                    candidate.nationality,
-                    first_name,
-                    "manual_csv",
-                    1.0,
-                )
-                pending_dictionary[
-                    (candidate.surname, candidate.nationality)
-                ] = (
-                    candidate.surname,
-                    candidate.nationality,
-                    surname,
-                    "manual_csv",
-                    1.0,
-                )
-            else:
-                first_name = koreanize_component(
-                    candidate.first_name, candidate.nationality
-                )
-                surname = koreanize_component(
-                    candidate.surname, candidate.nationality
-                )
-                common_name = None
+            manual_row = manual_rows_by_uid[candidate.unique_id]
+            first_name = manual_row.korean_first_name
+            surname = manual_row.korean_surname
+            common_name = manual_row.korean_common_name
             if not (
                 is_complete_korean_component(first_name)
                 and is_complete_korean_component(surname)
@@ -870,9 +779,8 @@ class PlayerImportService:
                 unchanged_translation_ids.add(candidate.unique_id)
                 continue
 
-            # FM's third name pool is its display/common-name (호칭) field. A
-            # manual CSV supplies the exact country-appropriate order; automatic
-            # callers retain the first-name + surname fallback.
+            # FM's third name pool is its display/common-name (호칭) field. The
+            # CSV supplies the exact country-appropriate display-name order.
             translation, display_name, already_complete = (
                 _component_name_translation(
                     candidate,
@@ -892,13 +800,13 @@ class PlayerImportService:
                 report(
                     32 + int(index * 18 / total_candidates),
                     "{} 이름 반영 중… {:,}/{:,}명".format(
-                        "번역 CSV" if manual_translation_file is not None else "선수",
+                        "번역 CSV",
                         index, total_candidates
                     ),
                 )
 
         report(53, "미사용 이름 슬롯을 찾아 선수 참조를 안전하게 바꾸는 중…")
-        del dictionary, engine, candidates_to_translate
+        del candidates_to_translate
         localization = rewrite_person_names_with_unused_slots(
             game_data,
             expected_person_names,
@@ -1049,18 +957,13 @@ class PlayerImportService:
             )
             if updated_count != len(korean_names):
                 raise RuntimeError("한글 이름 일부를 SQLite에 저장하지 못했습니다.")
-            self.database.upsert_name_dictionary(pending_dictionary.values())
         except Exception:
             database_updated = False
 
         report(100, "한글화 FM26 세이브 생성과 검증이 완료되었습니다.")
         return KoreanizedSaveSummary(
             output_path=str(destination),
-            target_count=(
-                len(manual_rows_by_uid)
-                if manual_translation_file is not None
-                else len(candidates)
-            ),
+            target_count=len(manual_rows_by_uid),
             unresolved_name_count=(
                 total_scope_count - len(all_candidates)
             ),
@@ -1073,9 +976,6 @@ class PlayerImportService:
             redirected_reference_count=localization.redirected_reference_count,
             cleared_full_name_count=localization.cleared_full_name_count,
             database_updated=database_updated,
-            translation_source=(
-                "manual_csv" if manual_translation_file is not None else "automatic"
-            ),
         )
 
     def import_fm_save(

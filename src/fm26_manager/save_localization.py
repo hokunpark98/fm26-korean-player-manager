@@ -31,12 +31,6 @@ class GeneratedNameCandidate:
 
 
 @dataclass(frozen=True)
-class GeneratedNameAnalysis:
-    total_active_generated_count: int
-    candidates: Tuple[GeneratedNameCandidate, ...]
-
-
-@dataclass(frozen=True)
 class ActiveNameAnalysis:
     total_active_count: int
     total_active_generated_count: int
@@ -689,27 +683,6 @@ def rewrite_person_names_with_unused_slots(
         redirected_reference_count=len(eligible) * 2 + common_pointer_patch_count,
         cleared_full_name_count=len(clear_full_uids),
         cleared_full_name_unique_ids=tuple(sorted(clear_full_uids)),
-    )
-
-
-def analyze_generated_name_candidates(
-    game_data: bytes,
-    expected_person_names: int,
-    official_unique_ids: FrozenSet[int],
-    nation_names: Sequence[str] = (),
-) -> GeneratedNameAnalysis:
-    """활성 생성선수 전체 수와 안전한 이름 참조 후보를 함께 반환한다."""
-    analysis = analyze_active_name_candidates(
-        game_data,
-        expected_person_names,
-        official_unique_ids,
-        nation_names,
-    )
-    return GeneratedNameAnalysis(
-        total_active_generated_count=analysis.total_active_generated_count,
-        candidates=tuple(
-            candidate for candidate in analysis.candidates if candidate.is_generated
-        ),
     )
 
 
