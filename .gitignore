@@ -1,0 +1,97 @@
+# macOS / editor noise
+.DS_Store
+._*
+*~
+~$*
+.idea/
+.vscode/
+
+# Local secrets and machine-specific configuration
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+
+# Python caches, environments, and test reports
+__pycache__/
+*.py[cod]
+/tests/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+.ipynb_checkpoints/
+.coverage
+.coverage.*
+htmlcov/
+.venv/
+venv/
+
+# Build and packaging output
+build/
+dist/
+.eggs/
+*.egg-info/
+wheelhouse/
+*.whl
+*.dylib
+*.so
+*.spec.bak
+
+# Football Manager personal saves and backups
+*.fm
+*.fm.*
+/games/
+/save-games/
+/saves/
+
+# Local app databases, exports, and logs
+data/
+exports/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.log
+
+# Save-derived and local research artifacts in this workspace
+/output/
+/outputs/
+/tmp/
+/config-*-cleaned.xml
+/docs/fm26_save_format.md
+
+# Generated player exports and translation worksheets
+*_players.csv
+*_players.json
+players_latest.csv
+players_latest.json
+*_untranslated_player_names.csv
+*_untranslated_name_translation.csv
+*.xls
+*.xlsx
+
+# Generated facepack output
+/facepacks/
+/FM26Newgens/
+facepack_manifest.json
+facepack_manifest.json.*
+config.xml
+config.xml.*
+r-[0-9]*.png
+
+# External image sources are local-only and are not licensed for redistribution
+/faces/
+/reference/
+
+# Generated inspection reports
+*.inspect.ndjson
